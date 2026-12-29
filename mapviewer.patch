@@ -1,0 +1,112 @@
+diff --git a/src/cgame/cg_consolecmds.c b/src/cgame/cg_consolecmds.c
+index c3925440..f85f2769 100644
+--- a/src/cgame/cg_consolecmds.c
++++ b/src/cgame/cg_consolecmds.c
+@@ -135,6 +135,17 @@ static void CG_ToggleWeapzoom_f(void)
+  */
+ void CG_LimboMenu_f(void)
+ {
++	char cityMaptest[8];
++	trap_Cvar_VariableStringBuffer("city_maptest", cityMaptest, sizeof(cityMaptest));
++	if (atoi(cityMaptest) != 0)
++	{
++		if (cg.showGameView)
++		{
++			CG_EventHandling(CGAME_EVENT_NONE, qfalse);
++		}
++		return;
++	}
++
+ 	// disallow opening the limbo menu on demoplayback
+ 	if (cg.demoPlayback)
+ 	{
+diff --git a/src/game/g_active.c b/src/game/g_active.c
+index 08a65690..b9c14bc1 100644
+--- a/src/game/g_active.c
++++ b/src/game/g_active.c
+@@ -1891,6 +1891,10 @@ void SpectatorClientEndFrame(gentity_t *ent)
+ 		if (do_respawn)
+ 		{
+ 			reinforce(ent);
++			if (g_maptestAutoSpawn.integer && ent->client->sess.sessionTeam != TEAM_SPECTATOR)
++			{
++				G_Printf("MAPTEST_PLAYABLE: client %i spawned\n", (int)(ent - g_entities));
++			}
+ 			return;
+ 		}
+ 
+diff --git a/src/game/g_client.c b/src/game/g_client.c
+index 0a23d4bd..ee3826f5 100644
+--- a/src/game/g_client.c
++++ b/src/game/g_client.c
+@@ -2769,6 +2769,20 @@ void ClientBegin(int clientNum)
+ 		G_clientFlagIndicator(ent);
+ 	}
+ 
++	if (g_maptestAutoSpawn.integer == 1 && client->sess.sessionTeam == TEAM_SPECTATOR)
++	{
++		// Private browser map tests skip Limbo and deploy as an Allied Engineer.
++		client->sess.playerType = PC_ENGINEER;
++		client->sess.latchPlayerType = PC_ENGINEER;
++		SetTeam(ent, "b", qtrue, WP_THOMPSON, WP_COLT, qtrue);
++		return;
++	}
++
++	if (g_maptestAutoSpawn.integer && (client->sess.sessionTeam == TEAM_ALLIES || client->sess.sessionTeam == TEAM_AXIS))
++	{
++		G_Printf("MAPTEST_PLAYABLE: client %i deployed\n", clientNum);
++	}
++
+ 	ClientSpawn(ent, qfalse, qtrue, qtrue, qfalse);
+ 
+ 	if (client->sess.sessionTeam == TEAM_AXIS || client->sess.sessionTeam == TEAM_ALLIES)
+diff --git a/src/game/g_cvars.c b/src/game/g_cvars.c
+index 73ff06df..b6e772c4 100644
+--- a/src/game/g_cvars.c
++++ b/src/game/g_cvars.c
+@@ -74,6 +74,7 @@ vmCvar_t g_motd;
+ vmCvar_t g_synchronousClients;
+ #endif // ALLOW_GSYNC
+ vmCvar_t g_warmup;
++vmCvar_t g_maptestAutoSpawn;
+ 
+ vmCvar_t g_nextTimeLimit;
+ 
+@@ -403,6 +404,7 @@ cvarTable_t gameCvarTable[] =
+ 
+ 	{ &g_teamForceBalance,                "g_teamForceBalance",                "0",                          CVAR_ARCHIVE,                                    0, qfalse, qfalse },     // merge from team arena
+ 
++	{ &g_maptestAutoSpawn,                "g_maptestAutoSpawn",                "0",                          CVAR_ARCHIVE,                                    0, qtrue,  qfalse },
+ 	{ &g_warmup,                          "g_warmup",                          "60",                         CVAR_ARCHIVE,                                    0, qtrue,  qfalse },
+ 	{ &g_doWarmup,                        "g_doWarmup",                        "0",                          CVAR_ARCHIVE,                                    0, qtrue,  qfalse },
+ 
+diff --git a/src/game/g_cvars.h b/src/game/g_cvars.h
+index f308e67d..535bdbac 100644
+--- a/src/game/g_cvars.h
++++ b/src/game/g_cvars.h
+@@ -75,6 +75,7 @@ extern vmCvar_t g_synchronousClients;
+ #endif // ALLOW_GSYNC
+ extern vmCvar_t g_motd;
+ extern vmCvar_t g_warmup;
++extern vmCvar_t g_maptestAutoSpawn;
+ extern vmCvar_t voteFlags;
+ 
+ extern vmCvar_t g_complaintlimit;           ///< number of complaints allowed before kick/ban
+diff --git a/src/game/g_main.c b/src/game/g_main.c
+index d4334cfc..f8680afa 100644
+--- a/src/game/g_main.c
++++ b/src/game/g_main.c
+@@ -3670,6 +3670,13 @@ void CheckWolfMP(void)
+ 			}
+ 			return;
+ 		case  GS_WARMUP: // check warmup latch
++			if (g_maptestAutoSpawn.integer)
++			{
++				trap_Cvar_Set("gamestate", va("%i", GS_PLAYING));
++				trap_Cvar_Update(&g_gamestate);
++				trap_SetConfigstring(CS_WARMUP, "0");
++				return;
++			}
+ 			if (!g_doWarmup.integer ||
+ 			    (level.numPlayingClients >= match_minplayers.integer &&
+ 			     level.lastRestartTime + 1000 < level.time && G_readyMatchState()))
